@@ -1,29 +1,44 @@
-"""Загружает расписание Fall 2026 в tracker.db. Можно запускать повторно — дублей не будет.
+"""Загрузить своё расписание из schedule.json в tracker.db (можно запускать повторно — дублей не будет).
 
-Запуск: .venv/bin/python seed_schedule.py
+  cp schedule.example.json schedule.json   # и отредактируй под себя
+  .venv/bin/python seed_schedule.py
+
+schedule.json — личный файл, в git не попадает. Расписание можно вести и прямо в приложении
+(вкладка «Предметы»), этот скрипт просто быстрый способ внести всё сразу.
+
+Формат: список предметов
+  {"name": "Ethics",                      — короткое имя без пробелов (для Telegram-команд)
+   "codes": ["BUS230", "Sidorova"],       — код курса и/или фамилия преподавателя, как в Moodle:
+                                            по ним задания из e-Course попадут в этот предмет
+   "classes": [["Вт", "12:45", "NC/309V"]]} — день, время, аудитория
 """
+import json
+import sys
 from pathlib import Path
 
+import logic
 from db import DB
 
-# имя в боте (без пробелов), коды курса для Moodle, пары: (день 0=Пн, время, аудитория)
-# Коды — то, по чему задание из Moodle попадает в предмет. В e-Course курс называется
-# например «2026_Fall_HUM/SS260(Galimova)», поэтому кроме кода курса указана фамилия преподавателя.
-SCHEDULE = [
-    ("DesignThinking", ["BUS-284", "Chigibaeva"], [(1, "09:25", "NC/G24V"), (3, "09:25", "NC/G35")]),
-    ("Challenges21", ["SS-253", "SS260", "Galimova"], [(0, "10:50", "NC/404"), (2, "10:50", "NC/303")]),
-    ("Geography", ["GEO-208", "Duishonakunov"], [(3, "10:50", "NC/C03")]),
-    ("Basketball", ["SPO-113", "Zaitsev"], [(0, "12:45", "NC/GYM3"), (2, "12:45", "NC/GYM3")]),
-    ("Ethics", ["BUS-230", "Abdraeva"], [(1, "12:45", "NC/309V")]),
-    ("Entrepreneurship", ["SE-207", "Usenov"], [(0, "14:10", "NC/405"), (2, "14:10", "NC/405")]),
-    ("Kyrgyz", ["KLL-203", "Samudinova"], [(1, "14:10", "NC/403")]),
-    ("Sciences", ["LAS-100", "Asanov", "Mambetov"], [(1, "15:35", "NC/434V"), (3, "15:35", "NC/430I")]),
-]
+BASE = Path(__file__).resolve().parent
 
 
-def seed(db: DB) -> int:
+def load(path: Path) -> list:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out = []
+    for s in data:
+        slots = []
+        for day, time, *room in s.get("classes", []):
+            wd, t = logic.parse_weekday(str(day)), logic.parse_time(str(time))
+            if wd is None or t is None:
+                raise ValueError(f"{s['name']}: не понял день/время {day} {time}")
+            slots.append((wd, t, room[0] if room else ""))
+        out.append((s["name"].replace(" ", ""), s.get("codes", []), slots))
+    return out
+
+
+def seed(db: DB, schedule: list) -> int:
     added = 0
-    for name, codes, slots in SCHEDULE:
+    for name, codes, slots in schedule:
         db.add_subject(name)
         sid = next(s["id"] for s in db.find_subject(name) if s["name"].lower() == name.lower())
         for code in codes:
@@ -36,5 +51,8 @@ def seed(db: DB) -> int:
 
 
 if __name__ == "__main__":
-    n = seed(DB(str(Path(__file__).resolve().parent / "tracker.db")))
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else BASE / "schedule.json"
+    if not path.exists():
+        sys.exit(f"Нет файла {path.name}. Скопируй schedule.example.json в schedule.json и впиши свои пары.")
+    n = seed(DB(str(BASE / "tracker.db")), load(path))
     print(f"Готово: добавлено пар — {n}")

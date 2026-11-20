@@ -129,7 +129,21 @@ const card = (title, body, cls = "") => `<div class="card ${cls}"><h3>${title}</
 const list = (items, fn, empty) => (items.length ? items.map(fn).join("") : `<p class="empty">${empty}</p>`);
 
 // ---------- views ----------
+function viewWelcome() {
+  return `<div class="card hero">
+    <div class="big"><span class="hl">Добро пожаловать</span></div>
+    <p class="where">Здесь будут твои пары, домашки и дедлайны. Чтобы начать:</p>
+    <ol class="steps">
+      <li>Добавь предметы и пары на вкладке «Предметы».</li>
+      <li>${S.moodle ? "Moodle уже подключён: задания появятся после синхронизации." : "Подключи Moodle: вставь ссылку календаря e-Course в файл .env (см. README)."}</li>
+      <li>Добавляй домашки кнопкой «+».</li>
+    </ol>
+    <div><button class="btn primary" data-view="subjects">Добавить предметы</button></div>
+  </div>`;
+}
+
 function viewToday() {
+  if (!S.subjects.length && !S.tasks.length) return viewWelcome();
   const t = today(), tm = addDays(t, 1);
   const now = new Date();
   const nowMin = iso(now) === iso(t) ? now.getHours() * 60 + now.getMinutes() : null;
@@ -244,6 +258,7 @@ function viewSubjects() {
       <div class="row">
         <div class="title"><span class="dot" style="--c:${color(s.name, s.id)}"></span>${esc(pretty(s.name))}</div>
         <span class="muted">${S.tasks.filter((x) => x.subject_id === s.id).length} зад.</span>
+        <button class="icon-btn" data-rename-subject="${s.id}" aria-label="Переименовать предмет"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4"/></svg></button>
         <button class="icon-btn" data-del-subject="${s.id}" aria-label="Удалить предмет"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
       </div>
       <ul>${byS(s.id).map((c) => `<li><span>${DOW[c.weekday]} ${c.time}${c.room ? " · " + esc(c.room) : ""}</span><button class="icon-btn" data-del-class="${c.id}" aria-label="Удалить пару">${X_SVG}</button></li>`).join("") || `<li><span>Пар нет</span></li>`}</ul>
@@ -411,6 +426,14 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.delSubject) {
       const s = subjById(Number(b.dataset.delSubject));
       if (s && confirm(`Удалить предмет ${pretty(s.name)} со всеми парами и заданиями?`)) await mutate("DELETE", `/api/subjects/${s.id}`);
+    }
+    else if (b.dataset.renameSubject) {
+      const s = subjById(Number(b.dataset.renameSubject));
+      const name = s && prompt("Новое название предмета", pretty(s.name));
+      if (name && name.trim() && name.trim() !== pretty(s.name)) {
+        await mutate("POST", `/api/subjects/${s.id}/rename`, { name: name.trim() });
+        toast("Предмет переименован");
+      }
     }
     else if (b.dataset.week !== undefined) { weekOffset = b.dataset.week === "0" ? 0 : weekOffset + Number(b.dataset.week); render(); }
     else if (b.dataset.date) $("#taskForm").due.value = b.dataset.date;

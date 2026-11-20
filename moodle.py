@@ -88,7 +88,7 @@ def parse_ical(text: str, tz: ZoneInfo) -> List[dict]:
             "uid": uid,
             "title": title,
             "detail": _detail(_unescape(e.get("DESCRIPTION", ("", ""))[1])),
-            "course": re.sub(r"\s+", "_", course) or "Moodle",
+            "course": course or "Moodle",
             "due": due,
             "kind": "exam" if EXAM_WORDS.search(summary) else "hw",
         })
@@ -105,22 +105,38 @@ def fetch_ical(url: str) -> str:
     return r.text
 
 
+def course_name(category: str) -> tuple:
+    """«2026_Fall_HUM/SS260(Ivanova)_2» → ("SS260_Ivanova", ["SS260", "Ivanova"]).
+
+    Имя без пробелов (для Telegram-команд, в приложении «_» показывается пробелом), плюс коды,
+    по которым следующие задания этого курса попадут в тот же предмет. Предмет потом можно переименовать.
+    """
+    s = re.sub(r"^\d{4}_(fall|spring|summer|winter)_", "", category.strip(), flags=re.I)
+    s = re.sub(r"_\d+$", "", s)  # номер группы в конце
+    m = re.search(r"\(([^)]+)\)", s)
+    teacher = re.sub(r"\W+", "", m.group(1)) if m else ""
+    code = re.sub(r"\(.*?\)", "", s).split("/")[-1]
+    code = re.sub(r"[^\w-]+", "", code)
+    name = "_".join(p for p in (code, teacher) if p) or "Moodle"
+    return name, [p for p in (code, teacher) if p]
+
+
 def sync(db, events: List[dict], today: dt.date) -> dict:
     """Записывает события в БД. Возвращает {'new': [...], 'updated': [...]}."""
     new, updated = [], []
     for ev in events:
         if ev["due"].date() < today - dt.timedelta(days=1):
             continue  # старьё не тащим
-        subject = db.find_subject(ev["course"])
-        exact = [s for s in subject if s["name"].lower() == ev["course"].lower()]
-        by_code = db.subject_by_course(ev["course"])
-        if by_code is not None:
-            subject_id = by_code
-        elif exact:
-            subject_id = exact[0]["id"]
-        else:
-            db.add_subject(ev["course"])
-            subject_id = db.find_subject(ev["course"])[0]["id"]
+        subject_id = db.subject_by_course(ev["course"])
+        if subject_id is None:
+            name, codes = course_name(ev["course"])
+            existing = [s for s in db.find_subject(name) if s["name"].lower() == name.lower()]
+            if not existing:
+                db.add_subject(name)
+                existing = [s for s in db.find_subject(name) if s["name"].lower() == name.lower()]
+            subject_id = existing[0]["id"]
+            for c in codes:
+                db.add_code(subject_id, c)
         text = f"{ev['title']} (до {ev['due'].strftime('%H:%M')})"
         if ev.get("detail"):
             text += f" — {ev['detail']}"

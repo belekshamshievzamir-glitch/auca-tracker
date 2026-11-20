@@ -1,0 +1,5 @@
+[
+  {"name": "Calculus", "codes": ["MAT101", "Ivanov"], "classes": [["Пн", "09:25", "NC/301"], ["Ср", "09:25", "NC/301"]]},
+  {"name": "English", "codes": ["ENG110"], "classes": [["Вт", "10:50", "NC/210"], ["Чт", "10:50", "NC/210"]]},
+  {"name": "Physics", "codes": ["NTR/LAS100", "Petrova"], "classes": [["Пт", "14:10", "NC/405"]]}
+]

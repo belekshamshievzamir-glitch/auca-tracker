@@ -73,6 +73,13 @@ class DB:
         except sqlite3.IntegrityError:
             return False
 
+    def rename_subject(self, subject_id: int, name: str) -> bool:
+        try:
+            with self.conn:
+                return self.conn.execute("UPDATE subjects SET name = ? WHERE id = ?", (name, subject_id)).rowcount > 0
+        except sqlite3.IntegrityError:
+            return False
+
     def subjects(self) -> List[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM subjects ORDER BY name").fetchall()
 

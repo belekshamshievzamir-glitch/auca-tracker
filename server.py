@@ -120,7 +120,7 @@ def do_api(method: str, path: str, body: dict):
         return state()
 
     if method == "POST" and path == "/api/subjects":
-        name = re.sub(r"\s+", "", need(body, "name"))
+        name = re.sub(r"\s+", "_", need(body, "name"))
         if not db.add_subject(name):
             raise ApiError(409, "Такой предмет уже есть")
         return state()
@@ -128,6 +128,14 @@ def do_api(method: str, path: str, body: dict):
     m = re.fullmatch(r"/api/subjects/(\d+)", path)
     if m and method == "DELETE":
         db.delete_subject(int(m.group(1)))
+        return state()
+
+    m = re.fullmatch(r"/api/subjects/(\d+)/rename", path)
+    if m and method == "POST":
+        # пробелы → «_»: в приложении видно как пробел, а в Telegram имя остаётся одним словом
+        name = re.sub(r"\s+", "_", need(body, "name"))
+        if not db.rename_subject(int(m.group(1)), name):
+            raise ApiError(409, "Предмет с таким названием уже есть")
         return state()
 
     if method == "POST" and path == "/api/classes":
