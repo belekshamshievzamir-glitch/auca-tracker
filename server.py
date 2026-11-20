@@ -39,6 +39,8 @@ load_env(BASE / ".env")
 
 TZ = ZoneInfo(os.environ.get("TIMEZONE", "Asia/Bishkek"))
 PORT = int(os.environ.get("PORT", "8765"))
+# 0.0.0.0 — доступно телефону в той же Wi-Fi; 127.0.0.1 — только этому Mac (и через Tailscale serve)
+HOST = os.environ.get("HOST", "0.0.0.0").strip() or "0.0.0.0"
 PIN = os.environ.get("APP_PIN", "").strip()
 MOODLE_URL = os.environ.get("MOODLE_ICAL_URL", "").strip()
 # Файл, который скачивается кнопкой «Экспорт» в календаре e-Course
@@ -249,7 +251,7 @@ def lan_ip() -> str:
 
 
 def main():
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
     threading.Thread(target=moodle_watcher, daemon=True).start()
     print(f"AUCA Tracker запущен")
     print(f"  Mac:     http://localhost:{PORT}")

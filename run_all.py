@@ -8,11 +8,14 @@ import threading
 import server
 
 if __name__ == "__main__":
-    srv = server.ThreadingHTTPServer(("0.0.0.0", server.PORT), server.Handler)
+    srv = server.ThreadingHTTPServer((server.HOST, server.PORT), server.Handler)
     threading.Thread(target=server.moodle_watcher, daemon=True).start()
     print("AUCA Tracker запущен")
     print(f"  Mac:     http://localhost:{server.PORT}")
-    print(f"  Телефон: http://{server.lan_ip()}:{server.PORT}  (тот же Wi-Fi)", flush=True)
+    if server.HOST in ("127.0.0.1", "localhost"):
+        print("  Телефон: через Tailscale (tailscale serve), из общей Wi-Fi закрыто", flush=True)
+    else:
+        print(f"  Телефон: http://{server.lan_ip()}:{server.PORT}  (тот же Wi-Fi)", flush=True)
 
     if os.environ.get("BOT_TOKEN", "").strip():
         threading.Thread(target=srv.serve_forever, daemon=True).start()
