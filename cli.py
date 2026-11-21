@@ -4,7 +4,7 @@
   python cli.py pending                       — незакрытые задания (JSON)
   python cli.py seen ID [ID ...]              — какие письма уже обработаны (печатает обработанные id)
   python cli.py mark-seen ID [ID ...]         — пометить письма обработанными
-  python cli.py add --uid U --subject S --kind hw|exam --due YYYY-MM-DD --text T
+  python cli.py add --uid U --subject S --kind hw|exam --due YYYY-MM-DD --text T [--details D --time HH:MM --link URL]
                                               — добавить/обновить задание (повтор с тем же uid не создаёт дубль)
 """
 from __future__ import annotations
@@ -33,6 +33,10 @@ def main(argv=None):
     a.add_argument("--kind", choices=["hw", "exam"], required=True)
     a.add_argument("--due", required=True)
     a.add_argument("--text", required=True)
+    a.add_argument("--details", help="полные инструкции из письма/задания (что именно сделать)")
+    a.add_argument("--time", help="HH:MM, если в задании указано время сдачи")
+    a.add_argument("--link", help="ссылка на письмо или задание")
+    a.add_argument("--source", default="gmail", help="откуда задание: gmail, moodle, …")
     args = p.parse_args(argv)
 
     if args.cmd == "subjects":
@@ -68,7 +72,10 @@ def main(argv=None):
         match = [s for s in db.subjects() if s["name"].lower() == args.subject.lower()]
         if not match:
             sys.exit(f"Нет предмета {args.subject}. Есть: " + ", ".join(s["name"] for s in db.subjects()))
-        status = db.upsert_external_task(args.uid, match[0]["id"], args.kind, args.due, args.text.strip())
+        status = db.upsert_external_task(
+            args.uid, match[0]["id"], args.kind, args.due, args.text.strip(),
+            details=(args.details or "").strip() or None, due_time=args.time, link=args.link, source=args.source,
+        )
         print(status)
 
 

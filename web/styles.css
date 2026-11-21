@@ -336,6 +336,37 @@ dialog::backdrop { background: rgba(27, 35, 64, .28); }
 .quick button:active { transform: scale(.94); }
 .form-error { color: var(--redpen); margin: 0; font-size: 14px; }
 
+/* ---------- карточка задания ---------- */
+.task-body[data-open], [data-open] { cursor: pointer; }
+.task-body[data-open]:hover .task-text { color: var(--pen); }
+.sub-task.link:hover b { color: var(--pen); }
+.time-tag { font-size: 12.5px; font-weight: 600; color: var(--pencil); white-space: nowrap; }
+#detail { max-height: min(88vh, 760px); }
+.detail { display: grid; gap: 14px; padding: 20px; }
+.detail-title { font-size: 21px; line-height: 1.3; overflow-wrap: anywhere; }
+.detail-due { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink); font-weight: 500; }
+.detail-due svg { width: 18px; height: 18px; color: var(--pencil); }
+.detail section { display: grid; gap: 8px; }
+.detail section h3 { display: flex; align-items: baseline; gap: 8px; }
+.detail-text {
+  background: var(--sheet-2); border-radius: 14px; padding: 12px 14px;
+  line-height: 1.6; overflow-wrap: anywhere; max-height: 40vh; overflow: auto;
+}
+.detail-text a { color: var(--pen); }
+.detail textarea {
+  width: 100%; min-height: 96px; padding: 12px 14px; border-radius: 14px; resize: vertical;
+  border: 1px solid var(--rule); background: var(--sheet); font: inherit; color: inherit;
+  /* клетка тетради и в заметках */
+  background-image: linear-gradient(var(--sheet-2) 1px, transparent 1px);
+  background-size: 100% 24px; line-height: 24px;
+}
+.detail textarea:focus { outline: 2px solid var(--pen); outline-offset: -1px; }
+.detail .small { font-size: 13px; margin-top: -6px; }
+.detail-actions { display: flex; gap: 8px; }
+.detail-actions .wide { flex: 1; width: auto; }
+.detail-actions .ghost { height: 50px; }
+a.btn { text-decoration: none; color: var(--pen); }
+
 /* ---------- toast & pin ---------- */
 .toast {
   position: fixed; left: 50%; z-index: 30; transform: translateX(-50%);

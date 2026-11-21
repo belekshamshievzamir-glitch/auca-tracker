@@ -56,6 +56,7 @@ HELP = f"""Команды:
 /exam Calc 28.11 Midterm гл. 1-4 — экзамен/квиз
 Дата: сегодня, завтра, послезавтра, пн…вс, 25.11, 25.11.2026
 /tasks — все незакрытые
+/task 5 — подробности: что сделать, ссылка, заметки
 /done 5 — сделано · /deltask 5 — удалить
 
 Обзор
@@ -229,8 +230,29 @@ async def tasks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         due = dt.date.fromisoformat(t["due"])
         mark = "🔥 " if due < t0 else ""
         lines.append(f"{mark}[{t['id']}] {logic.fmt_date(due)} · {logic.KIND_LABEL[t['kind']]} — {t['subject']}: {t['text']}")
-    lines.append("\nЗакрыть: /done <id>")
+    lines.append("\nПодробнее: /task <id> · Закрыть: /done <id>")
     await update.message.reply_text("\n".join(lines))
+
+
+@owner_only
+async def task_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    tid = parse_id(context)
+    t = next((x for x in db.pending_tasks() if x["id"] == tid), None) if tid is not None else None
+    if t is None:
+        await update.message.reply_text("Формат: /task <id> — id видно в /tasks")
+        return
+    due = dt.date.fromisoformat(t["due"])
+    lines = [f"{'‼️ ' if t['kind'] == 'exam' else ''}{t['subject']}: {t['text']}",
+             f"Срок: {logic.fmt_date(due)}" + (f", до {t['due_time']}" if t["due_time"] else "")]
+    if t["details"]:
+        details = t["details"] if len(t["details"]) <= 3000 else t["details"][:3000] + "…"
+        lines += ["", "Что нужно сделать:", details]
+    if t["notes"]:
+        lines += ["", "Мои заметки:", t["notes"]]
+    if t["link"]:
+        lines += ["", t["link"]]
+    lines += ["", f"Сделано: /done {t['id']}"]
+    await update.message.reply_text("\n".join(lines), disable_web_page_preview=True)
 
 
 @owner_only
@@ -358,6 +380,7 @@ async def post_init(app: Application):
         BotCommand("tasks", "Незакрытые задания"),
         BotCommand("hw", "Добавить ДЗ"),
         BotCommand("exam", "Добавить экзамен/квиз"),
+        BotCommand("task", "Подробности задания"),
         BotCommand("done", "Отметить сделанным"),
         BotCommand("subjects", "Предметы и расписание"),
         BotCommand("sync", "Подтянуть дедлайны из Moodle"),
@@ -375,7 +398,7 @@ def main():
         "start": start, "help": help_cmd,
         "subject": subject_cmd, "subjects": subjects_cmd, "class": class_cmd,
         "delclass": delclass_cmd, "delsubject": delsubject_cmd,
-        "hw": hw_cmd, "exam": exam_cmd, "tasks": tasks_cmd, "done": done_cmd, "deltask": deltask_cmd,
+        "hw": hw_cmd, "exam": exam_cmd, "tasks": tasks_cmd, "done": done_cmd, "task": task_cmd, "deltask": deltask_cmd,
         "today": today_cmd, "tomorrow": tomorrow_cmd, "week": week_cmd, "evening": evening_cmd,
         "sync": sync_cmd,
     }

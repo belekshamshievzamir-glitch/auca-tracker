@@ -50,6 +50,11 @@ class DB:
             with self.conn:
                 self.conn.execute("ALTER TABLE tasks ADD COLUMN uid TEXT")
                 self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS tasks_uid ON tasks(uid)")
+        # миграция: подробности задания (полное описание, время, ссылка, откуда, свои заметки)
+        for col in ("details", "due_time", "link", "source", "notes"):
+            if col not in cols:
+                with self.conn:
+                    self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} TEXT")
 
     # --- settings ---
     def get(self, key: str) -> Optional[str]:
@@ -151,21 +156,37 @@ class DB:
             )
         return cur.lastrowid
 
-    def upsert_external_task(self, uid: str, subject_id: int, kind: str, due: str, text: str) -> str:
-        """Задание из Moodle: 'new', 'updated' (сдвинули срок/переименовали) или 'same'.
-        Отметку «сделано» и ручные удаления не трогаем."""
+    def upsert_external_task(self, uid: str, subject_id: int, kind: str, due: str, text: str,
+                             details: Optional[str] = None, due_time: Optional[str] = None,
+                             link: Optional[str] = None, source: Optional[str] = None) -> str:
+        """Задание из Moodle/почты: 'new', 'updated' (сдвинули срок/переименовали) или 'same'.
+        Отметку «сделано», ручные удаления и заметки не трогаем; подробности дополняем молча."""
         row = self.conn.execute("SELECT * FROM tasks WHERE uid = ?", (uid,)).fetchone()
         with self.conn:
             if row is None:
                 self.conn.execute(
-                    "INSERT INTO tasks(subject_id, kind, due, text, uid) VALUES (?, ?, ?, ?, ?)",
-                    (subject_id, kind, due, text, uid),
+                    "INSERT INTO tasks(subject_id, kind, due, text, uid, details, due_time, link, source) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (subject_id, kind, due, text, uid, details, due_time, link, source),
                 )
                 return "new"
+            extra = {"details": details, "due_time": due_time, "link": link, "source": source}
+            for k, v in extra.items():
+                if v is not None and row[k] != v:
+                    self.conn.execute(f"UPDATE tasks SET {k} = ? WHERE uid = ?", (v, uid))
             if row["due"] != due or row["text"] != text:
                 self.conn.execute("UPDATE tasks SET due = ?, text = ? WHERE uid = ?", (due, text, uid))
                 return "updated"
         return "same"
+
+    def set_task_fields(self, task_id: int, **fields) -> bool:
+        allowed = {"details", "due_time", "link", "source", "notes", "text", "due"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if not fields:
+            return False
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self.conn:
+            return self.conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id)).rowcount > 0
 
     def pending_tasks(self) -> List[sqlite3.Row]:
         return self.conn.execute(

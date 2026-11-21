@@ -167,6 +167,11 @@ def do_api(method: str, path: str, body: dict):
         (db.mark_done if m.group(2) == "done" else db.mark_undone)(int(m.group(1)))
         return state()
 
+    m = re.fullmatch(r"/api/tasks/(\d+)/notes", path)
+    if m and method == "POST":
+        db.set_task_fields(int(m.group(1)), notes=str(body.get("notes", ""))[:5000])
+        return state()
+
     m = re.fullmatch(r"/api/tasks/(\d+)", path)
     if m and method == "DELETE":
         db.delete_task(int(m.group(1)))

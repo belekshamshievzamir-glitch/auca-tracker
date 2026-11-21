@@ -97,8 +97,8 @@ function taskRow(t, { showDue = true } = {}) {
   const r = rel(t.due);
   return `<div class="task">
     <button class="check" data-done="${t.id}" aria-label="Отметить сделанным">${CHECK_SVG}</button>
-    <div class="task-body">
-      <div class="task-text">${esc(t.text)}</div>
+    <div class="task-body" data-open="${t.id}" role="button" tabindex="0" aria-label="Подробнее: ${esc(t.text)}">
+      <div class="task-text">${esc(t.text)}${t.due_time ? ` <span class="time-tag">до ${esc(t.due_time)}</span>` : ""}</div>
       <div class="task-meta">
         ${chip(t.subject, t.subject_id)}
         ${t.kind === "exam" ? `<span class="badge exam">${KIND.exam}</span>` : ""}
@@ -120,7 +120,7 @@ function classRow(c, d, { withTasks = true, nowMin = null } = {}) {
     <div class="info ${past ? "past" : ""}">
       <div class="name"><span class="dot" style="--c:${color(c.subject, c.subject_id)}"></span>${esc(pretty(c.subject))}</div>
       ${c.room ? `<div class="room">${esc(c.room)}</div>` : ""}
-      ${related.map((t) => `<div class="sub-task">↳ <b>${t.kind === "exam" ? "Экзамен: " : ""}${esc(t.text)}</b> · ${esc(rel(t.due).text)}</div>`).join("")}
+      ${related.map((t) => `<div class="sub-task link" data-open="${t.id}">↳ <b>${t.kind === "exam" ? "Экзамен: " : ""}${esc(t.text)}</b>, ${esc(rel(t.due).text)}</div>`).join("")}
     </div>
   </div>`;
 }
@@ -183,7 +183,7 @@ function viewToday() {
       <div class="eyebrow">Следующая пара</div>
       <div class="big"><span class="hl">${esc(pretty(next.subject))}</span></div>
       <div class="where">${when}${next.room ? `, аудитория ${esc(next.room)}` : ""}</div>
-      ${prep.length ? `<div class="sub-task">К ней: <b>${prep.map((x) => esc(x.text)).join("; ")}</b></div>` : ""}
+      ${prep.map((x) => `<div class="sub-task link" data-open="${x.id}">К ней: <b>${esc(x.text)}</b></div>`).join("")}
     </div>`);
   }
   if (overdue.length) parts.push(card("Просрочено", list(overdue, (x) => taskRow(x)), "alert"));
@@ -225,7 +225,7 @@ function viewWeek() {
         const cls = classesOn(d), due = tasksDue(d);
         return `<div class="day ${iso(d) === iso(t) ? "today" : ""}">
           <div class="day-title">${DOW[wd(d)]} <small>${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}</small></div>
-          ${due.map((x) => `<div class="pin-task ${x.kind}">📌 ${esc(pretty(x.subject))}: ${esc(x.text)}</div>`).join("")}
+          ${due.map((x) => `<div class="pin-task ${x.kind}" data-open="${x.id}" role="button" tabindex="0">📌 ${esc(pretty(x.subject))}: ${esc(x.text)}</div>`).join("")}
           ${cls.map((c) => `<div class="block" style="--c:${color(c.subject, c.subject_id)}"><div class="t">${c.time}${c.room ? " · " + esc(c.room) : ""}</div><div class="n" lang="en">${esc(pretty(c.subject))}</div></div>`).join("")}
           ${!cls.length && !due.length ? `<p class="empty">Свободно</p>` : ""}
         </div>`;
@@ -399,15 +399,92 @@ function updateQuick() {
   f.due.value = iso(opts[0][1]);
 }
 
+// ---------- карточка задания ----------
+const SOURCE = {
+  moodle: ["Открыть в e-Course", "Из Moodle (e-Course)"],
+  gmail: ["Открыть письмо", "Из почты"],
+};
+function richText(s) {
+  // текст как есть, ссылки кликабельные, переносы строк сохраняются
+  return esc(s)
+    .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)»"'])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+    .replace(/\n/g, "<br>");
+}
+let detailId = null, notesTimer = null;
+function openDetail(id) {
+  const t = S.tasks.find((x) => x.id === Number(id));
+  if (!t) return;
+  detailId = t.id;
+  const due = parse(t.due), r = rel(t.due);
+  const [btnLabel, srcLabel] = SOURCE[t.source] || ["Открыть ссылку", t.source ? `Источник: ${t.source}` : "Добавлено вручную"];
+  $("#detailBody").innerHTML = `
+    <div class="sheet-head">
+      <div class="task-meta">${chip(t.subject, t.subject_id)}${t.kind === "exam" ? `<span class="badge">Экзамен</span>` : ""}</div>
+      <button type="button" class="icon-btn" data-close-detail aria-label="Закрыть">${X_SVG}</button>
+    </div>
+    <h2 id="detailTitle" class="detail-title">${esc(t.text)}</h2>
+    <div class="detail-due">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>${long(due)}${t.due_time ? `, до ${esc(t.due_time)}` : ""}</span>
+      <span class="due ${r.urgent ? "urgent" : ""}">${esc(r.text)}</span>
+    </div>
+    <section>
+      <h3>Что нужно сделать</h3>
+      ${t.details ? `<div class="detail-text">${richText(t.details)}</div>`
+        : `<p class="empty">Подробного описания нет.${t.link ? " Полный текст задания — по ссылке ниже." : ""}</p>`}
+    </section>
+    ${t.link ? `<a class="btn wide glass" href="${esc(t.link)}" target="_blank" rel="noopener">${btnLabel}</a>` : ""}
+    <p class="muted small">${srcLabel}</p>
+    <section>
+      <h3>Мои заметки <small class="muted" id="notesState"></small></h3>
+      <textarea id="notes" rows="4" placeholder="План, вопросы к преподавателю, что уже сделано…">${esc(t.notes || "")}</textarea>
+    </section>
+    <div class="detail-actions">
+      <button class="btn primary wide" data-detail-done="${t.id}">Отметить сделанным</button>
+      <button class="btn ghost" data-detail-del="${t.id}">Удалить</button>
+    </div>`;
+  $("#notes").addEventListener("input", (e) => {
+    $("#notesState").textContent = "…";
+    clearTimeout(notesTimer);
+    const val = e.target.value;
+    notesTimer = setTimeout(async () => {
+      try {
+        await api("POST", `/api/tasks/${t.id}/notes`, { notes: val });
+        t.notes = val; // не перерисовываем карточку, чтобы не сбить курсор
+        $("#notesState").textContent = "сохранено";
+      } catch (err) { $("#notesState").textContent = "не сохранилось"; fail(err); }
+    }, 600);
+  });
+  const d = $("#detail");
+  d.showModal ? d.showModal() : d.setAttribute("open", "");
+}
+$("#detail").addEventListener("close", () => { detailId = null; render(); });
+document.addEventListener("keydown", (e) => {
+  const el = e.target.closest && e.target.closest("[data-open]");
+  if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDetail(el.dataset.open); }
+});
+
 // ---------- pin ----------
 function showPin() { $("#pin").hidden = false; $("#pinForm").pin.focus(); }
 
 // ---------- events ----------
 document.addEventListener("click", async (e) => {
-  const b = e.target.closest("button, [data-view]");
+  const b = e.target.closest("button, [data-view], [data-open]");
   if (!b) return;
   try {
-    if (b.dataset.view) { view = b.dataset.view; store.set("view", view); weekOffset = 0; render(); window.scrollTo(0, 0); }
+    if (b.dataset.open) openDetail(b.dataset.open);
+    else if (b.hasAttribute("data-close-detail")) $("#detail").close();
+    else if (b.dataset.detailDone) {
+      $("#detail").close();
+      const id = b.dataset.detailDone;
+      await mutate("POST", `/api/tasks/${id}/done`);
+      toast("Готово ✓", () => mutate("POST", `/api/tasks/${id}/undone`).catch(fail));
+    }
+    else if (b.dataset.detailDel) {
+      const tk = S.tasks.find((x) => String(x.id) === b.dataset.detailDel);
+      if (tk && confirm(`Удалить «${tk.text}»?`)) { $("#detail").close(); await mutate("DELETE", `/api/tasks/${tk.id}`); }
+    }
+    else if (b.dataset.view) { view = b.dataset.view; store.set("view", view); weekOffset = 0; render(); window.scrollTo(0, 0); }
     else if (b.dataset.done) {
       b.classList.add("done");
       const id = b.dataset.done;

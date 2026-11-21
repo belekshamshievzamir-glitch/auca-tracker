@@ -88,6 +88,7 @@ def parse_ical(text: str, tz: ZoneInfo) -> List[dict]:
             "uid": uid,
             "title": title,
             "detail": _detail(_unescape(e.get("DESCRIPTION", ("", ""))[1])),
+            "description": _unescape(e.get("DESCRIPTION", ("", ""))[1]).strip(),
             "course": course or "Moodle",
             "due": due,
             "kind": "exam" if EXAM_WORDS.search(summary) else "hw",
@@ -137,10 +138,15 @@ def sync(db, events: List[dict], today: dt.date) -> dict:
             subject_id = existing[0]["id"]
             for c in codes:
                 db.add_code(subject_id, c)
-        text = f"{ev['title']} (до {ev['due'].strftime('%H:%M')})"
-        if ev.get("detail"):
-            text += f" — {ev['detail']}"
-        status = db.upsert_external_task(ev["uid"], subject_id, ev["kind"], ev["due"].date().isoformat(), text)
+        # В списке — коротко (название), всё остальное — в карточке задания
+        text = ev["title"]
+        host = ev["uid"].split("@", 1)[1] if "@" in ev["uid"] else ""
+        link = f"https://{host}/calendar/view.php?view=day&time={int(ev['due'].timestamp())}" if host else None
+        status = db.upsert_external_task(
+            ev["uid"], subject_id, ev["kind"], ev["due"].date().isoformat(), text,
+            details=ev.get("description") or "", due_time=ev["due"].strftime("%H:%M"),
+            link=link, source="moodle",
+        )
         if status == "new":
             new.append({**ev, "text": text})
         elif status == "updated":

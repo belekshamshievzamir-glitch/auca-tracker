@@ -115,7 +115,14 @@ class MoodleTests(unittest.TestCase):
         moodle.sync(db, events, TODAY)
         t = db.pending_tasks()[0]
         self.assertEqual(t["subject"], "Challenges21")
-        self.assertTrue(t["text"].startswith("WF 11 Science Fiction (до 21:00) — If machines"))
+        self.assertEqual(t["text"], "WF 11 Science Fiction")
+        self.assertTrue(t["details"].startswith("If machines become more intelligent than humans, what should be our role?"))
+        self.assertIn("Your initial post should be 300 words", t["details"])
+        self.assertEqual((t["due_time"], t["source"]), ("21:00", "moodle"))
+        self.assertTrue(t["link"].startswith("https://ecourse.auca.kg/calendar/view.php?view=day&time="))
+        db.set_task_fields(t["id"], notes="мой план")
+        moodle.sync(db, events, TODAY)  # повторная синхронизация не стирает заметки
+        self.assertEqual(db.pending_tasks()[0]["notes"], "мой план")
 
     def test_course_name_for_unknown_course(self):
         self.assertEqual(moodle.course_name("2026_Fall_HUM/SS260(Ivanova)"), ("SS260_Ivanova", ["SS260", "Ivanova"]))
