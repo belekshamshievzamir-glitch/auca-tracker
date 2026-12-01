@@ -65,7 +65,9 @@ function nextClassDate(subjectId) {
 }
 
 // ---------- api ----------
+const LOCAL = window.AUCA_MODE === "local"; // сайт на Netlify: данные в браузере (localapi.js)
 async function api(method, path, body) {
+  if (LOCAL) return LocalAPI.call(method, path, body ? JSON.parse(JSON.stringify(body)) : {});
   const res = await fetch(path, {
     method,
     signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
@@ -81,6 +83,7 @@ async function load() {
   try {
     S = await api("GET", "/api/state");
     render();
+    if (LOCAL && (await LocalAPI.autoSync())) { S = await api("GET", "/api/state"); render(); toast("e-Course: появились новые задания"); }
   } catch (e) {
     if (e.message !== "PIN") $("#view").innerHTML = `<div class="card alert"><h3>Нет связи с Mac</h3><p class="muted">Проверь: Mac включён и не спит, Tailscale включён на Mac и на телефоне.<br>${esc(e.message)}</p><button class=\"btn primary\" onclick=\"location.reload()\">Повторить</button><p></p></div>`;
   }
@@ -135,11 +138,11 @@ function viewWelcome() {
   const step = (done, text, btn) => `<li class="${done ? "ok" : ""}"><span>${text}</span>${done ? "" : btn}</li>`;
   return `<div class="card hero">
     <div class="big"><span class="hl">Добро пожаловать</span></div>
-    <p class="where">Здесь будут твои пары, домашки и дедлайны. Настрой за 3 шага, всё прямо в приложении:</p>
+    <p class="where">Здесь будут твои пары, домашки и дедлайны. Настрой за пару минут, всё прямо в приложении:</p>
     <ol class="steps checklist">
       ${step(st.moodle_set, "Подключи e-Course: дедлайны будут появляться сами", `<button class="btn primary" data-view="settings">Подключить</button>`)}
       ${step(S.classes.length > 0, "Добавь предметы и время пар", `<button class="btn" data-view="subjects">Добавить</button>`)}
-      ${step(st.bot_set && st.telegram_linked, "Напоминания в Telegram (по желанию)", `<button class="btn" data-view="settings">Настроить</button>`)}
+      ${LOCAL ? "" : step(st.bot_set && st.telegram_linked, "Напоминания в Telegram (по желанию)", `<button class="btn" data-view="settings">Настроить</button>`)}
     </ol>
   </div>`;
 }
@@ -286,7 +289,7 @@ function viewSettings() {
     <section class="card">
       <h3>e-Course (Moodle) ${badge(st.moodle_set)}</h3>
       <p class="muted">${st.moodle_set
-        ? `Дедлайны подтягиваются сами с ${esc(st.moodle_host)} каждые 3 часа. Кнопка Moodle сверху — обновить сейчас.`
+        ? `Дедлайны подтягиваются сами с ${esc(st.moodle_host)} ${LOCAL ? "при открытии приложения (раз в 3 часа)" : "каждые 3 часа"}. Кнопка Moodle сверху — обновить сейчас.`
         : "Вставь ссылку на свой календарь, и все дедлайны из e-Course будут появляться здесь сами."}</p>
       <details${st.moodle_set ? "" : " open"}><summary>Где взять ссылку</summary>
         <ol class="steps">
@@ -309,7 +312,7 @@ function viewSettings() {
       <div><button class="btn" data-view="subjects">Открыть «Предметы»</button></div>
     </section>
 
-    <section class="card">
+    ${LOCAL ? viewLocalData() : `<section class="card">
       <h3>Telegram ${badge(st.bot_set && st.telegram_linked, "подключено", st.bot_set ? "нажми Start" : "выключено")}</h3>
       ${!st.bot_set ? `<p class="muted">Бот присылает напоминания утром и вечером и пишет, когда появилось новое задание.</p>
         <ol class="steps">
@@ -346,8 +349,22 @@ function viewSettings() {
         <button class="btn">${st.pin_set ? "Сменить" : "Включить"}</button>
       </form>
       ${st.pin_set ? `<button class="btn ghost danger" data-off="app_pin">Убрать PIN</button>` : ""}
-    </section>
+    </section>`}
   </div>`;
+}
+
+function viewLocalData() {
+  return `<section class="card">
+      <h3>Твои данные</h3>
+      <p class="muted">Всё хранится только в этом браузере на этом устройстве: никто, кроме тебя, их не видит.
+        Ссылка e-Course уходит на сервер только чтобы скачать календарь и нигде не сохраняется.</p>
+      <p class="muted">Чтобы перенести данные на другое устройство или не потерять их, сохрани копию.</p>
+      <div class="row-btns">
+        <button class="btn" data-export>Сохранить копию</button>
+        <label class="btn file-btn">Загрузить копию<input type="file" accept="application/json,.json" data-import hidden></label>
+      </div>
+      <button class="btn ghost danger" data-reset>Удалить все данные</button>
+    </section>`;
 }
 
 // ---------- render ----------
@@ -599,6 +616,17 @@ document.addEventListener("click", async (e) => {
         toast(`${what} отключён`);
       }
     }
+    else if (b.hasAttribute("data-export")) {
+      const url = URL.createObjectURL(new Blob([LocalAPI.exportJSON()], { type: "application/json" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: `auca-tracker-${S.today || "backup"}.json` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    else if (b.hasAttribute("data-reset")) {
+      if (confirm("Удалить все предметы, пары, задания и ссылку e-Course с этого устройства? Отменить нельзя.")) {
+        LocalAPI.reset(); await load(); toast("Данные удалены");
+      }
+    }
     else if (b.hasAttribute("data-tg-test")) {
       b.disabled = true;
       try { await api("POST", "/api/settings/telegram-test"); toast("Отправил — проверь Telegram"); }
@@ -617,6 +645,17 @@ document.addEventListener("click", async (e) => {
       } finally { b.disabled = false; b.classList.remove("spin"); }
     }
   } catch (err) { fail(err); }
+});
+
+document.addEventListener("change", async (e) => {
+  if (!e.target.matches("[data-import]") || !e.target.files[0]) return;
+  try {
+    if (!confirm("Заменить данные на этом устройстве данными из копии?")) return;
+    LocalAPI.importJSON(await e.target.files[0].text());
+    await load();
+    toast("Копия загружена");
+  } catch (err) { fail(err); }
+  finally { e.target.value = ""; }
 });
 
 $("#taskForm").subject_id.addEventListener("change", updateQuick);

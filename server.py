@@ -305,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, f.read_bytes(), ctype)
 
     def do_GET(self):
+        if self.path.split("?")[0] == "/mode.js":  # тот же фронтенд, но данные — на этом сервере
+            return self._send(200, b'window.AUCA_MODE = "server";\n', "text/javascript; charset=utf-8")
         self._api("GET") if self.path.startswith("/api/") else self._static()
 
     def do_POST(self):

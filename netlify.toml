@@ -1,0 +1,17 @@
+# Публичная версия: статический сайт из web/ + одна функция для календаря e-Course.
+# Данные каждого пользователя хранятся в его браузере.
+[build]
+  publish = "web"
+  functions = "netlify/functions"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    X-Frame-Options = "DENY"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"

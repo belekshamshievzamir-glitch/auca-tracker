@@ -420,3 +420,4 @@ a.btn { text-decoration: none; color: var(--pen); }
   #syncBtn { width: 40px; padding: 0; }
   #syncBtn span { display: none; }
 }
+.file-btn { cursor: pointer; }
