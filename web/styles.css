@@ -383,3 +383,40 @@ a.btn { text-decoration: none; color: var(--pen); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* ---------- Настройки ---------- */
+.drop.off { opacity: 0 !important; }
+#settingsBtn.active { color: var(--pen); box-shadow: inset 0 0 0 1.5px var(--pen); }
+.settings { max-width: 720px; }
+.settings .card { display: grid; gap: 10px; }
+.settings .card > h3 { margin-bottom: 0; align-items: center; }
+.settings details summary { cursor: pointer; color: var(--pen); font-weight: 600; font-size: 14px; }
+.settings .steps { margin: 8px 0 0; font-size: 15px; }
+.settings code { font-size: 13px; background: var(--sheet-2); padding: 1px 5px; border-radius: 6px; }
+.badge { font-size: 12px; font-weight: 650; padding: 3px 10px; border-radius: 999px; background: var(--sheet-2); color: var(--pencil); white-space: nowrap; }
+.badge.on { background: var(--pen-soft, rgba(45, 79, 214, .12)); color: var(--pen); }
+.set-form { display: flex; gap: 8px; }
+.set-form input { flex: 1; min-width: 0; height: 44px; }
+.set-form.times { display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
+.set-form.times .btn { grid-column: 1 / -1; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.ghost { background: transparent; border-color: transparent; box-shadow: none; justify-self: start; padding-left: 0; padding-right: 0; }
+.btn.ghost.danger { color: var(--redpen); }
+.btn:disabled { opacity: .6; cursor: progress; }
+.checklist { list-style: none; padding-left: 0; counter-reset: s; gap: 10px; }
+.checklist li { counter-increment: s; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.checklist li::before {
+  content: counter(s); flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 13px; font-weight: 700; background: var(--sheet-2); color: var(--pencil);
+}
+.checklist li.ok::before { content: "✓"; background: var(--pen); color: var(--pen-ink); }
+.checklist li.ok span { color: var(--pencil); text-decoration: line-through; }
+.checklist li span { flex: 1; min-width: 180px; }
+@media (max-width: 599px) { .set-form:not(.times) { flex-direction: column; } }
+.btn.round { width: 40px; padding: 0; }
+.top > div:first-child { min-width: 0; }
+.top-actions { flex: none; }
+@media (max-width: 599px) {
+  #syncBtn { width: 40px; padding: 0; }
+  #syncBtn span { display: none; }
+}

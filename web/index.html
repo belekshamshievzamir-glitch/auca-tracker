@@ -63,10 +63,13 @@
             <span>Moodle</span>
           </button>
           <button id="themeBtn" class="btn glass round" aria-label="Сменить тему"></button>
+          <button id="settingsBtn" class="btn glass round" data-view="settings" aria-label="Настройки">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+          </button>
           <button id="addTop" class="btn primary">Добавить задание</button>
         </div>
       </header>
-      <section id="view" aria-live="polite"></section>
+      <section id="view" aria-live="polite"><p class="muted" style="padding:24px 0">Загружаю…</p></section>
     </main>
   </div>
 
@@ -104,7 +107,7 @@
   <div id="pin" class="pin" hidden>
     <form id="pinForm" class="card">
       <h2>Введи PIN</h2>
-      <p class="muted">Он записан в файле .env на Mac, в строке APP_PIN.</p>
+      <p class="muted">PIN задаётся в приложении: Настройки → PIN.</p>
       <input name="pin" type="password" inputmode="numeric" autocomplete="off" required>
       <button class="btn primary wide">Войти</button>
     </form>

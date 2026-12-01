@@ -55,7 +55,7 @@ cd ~/auca-tracker && ./setup.sh
 
 | Что | Как |
 |---|---|
-| Изменить настройки (токен, ссылку, время напоминаний, PIN) | отредактируй файл `.env` и выполни `launchctl kickstart -k gui/$(id -u)/kg.auca.tracker` |
+| Изменить настройки (e-Course, Telegram, время напоминаний, PIN) | в приложении → ⚙️ Настройки, всё применяется сразу, без перезапуска |
 | Посмотреть лог | `~/auca-tracker/logs/tracker.log` |
 | Выключить автозапуск | `./setup.sh uninstall` |
 | Внести всё расписание разом | скопируй `schedule.example.json` в `schedule.json`, впиши свои пары и выполни `.venv/bin/python seed_schedule.py` |
@@ -71,7 +71,7 @@ cd ~/auca-tracker && ./setup.sh
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env        # и впиши свои значения
+cp .env.example .env        # необязательно: всё можно ввести в приложении → Настройки
 .venv/bin/python run_all.py # приложение + Moodle + Telegram-бот
 ```
 

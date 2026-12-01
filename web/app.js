@@ -7,7 +7,7 @@ const store = {
 };
 
 // ---------- state ----------
-let S = { today: null, subjects: [], classes: [], tasks: [], moodle: false };
+let S = { today: null, subjects: [], classes: [], tasks: [], moodle: false, settings: {} };
 let view = store.get("view") || "today";
 let weekOffset = 0;
 
@@ -68,6 +68,7 @@ function nextClassDate(subjectId) {
 async function api(method, path, body) {
   const res = await fetch(path, {
     method,
+    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
     headers: { "Content-Type": "application/json", "X-PIN": store.get("pin") || "" },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -81,7 +82,7 @@ async function load() {
     S = await api("GET", "/api/state");
     render();
   } catch (e) {
-    if (e.message !== "PIN") $("#view").innerHTML = `<div class="card alert"><h3>Нет связи с Mac</h3><p class="muted">Проверь, что server.py запущен и телефон в той же Wi-Fi сети.<br>${esc(e.message)}</p></div>`;
+    if (e.message !== "PIN") $("#view").innerHTML = `<div class="card alert"><h3>Нет связи с Mac</h3><p class="muted">Проверь: Mac включён и не спит, Tailscale включён на Mac и на телефоне.<br>${esc(e.message)}</p><button class=\"btn primary\" onclick=\"location.reload()\">Повторить</button><p></p></div>`;
   }
 }
 async function mutate(method, path, body) {
@@ -130,15 +131,16 @@ const list = (items, fn, empty) => (items.length ? items.map(fn).join("") : `<p 
 
 // ---------- views ----------
 function viewWelcome() {
+  const st = S.settings || {};
+  const step = (done, text, btn) => `<li class="${done ? "ok" : ""}"><span>${text}</span>${done ? "" : btn}</li>`;
   return `<div class="card hero">
     <div class="big"><span class="hl">Добро пожаловать</span></div>
-    <p class="where">Здесь будут твои пары, домашки и дедлайны. Чтобы начать:</p>
-    <ol class="steps">
-      <li>Добавь предметы и пары на вкладке «Предметы».</li>
-      <li>${S.moodle ? "Moodle уже подключён: задания появятся после синхронизации." : "Подключи Moodle: вставь ссылку календаря e-Course в файл .env (см. README)."}</li>
-      <li>Добавляй домашки кнопкой «+».</li>
+    <p class="where">Здесь будут твои пары, домашки и дедлайны. Настрой за 3 шага, всё прямо в приложении:</p>
+    <ol class="steps checklist">
+      ${step(st.moodle_set, "Подключи e-Course: дедлайны будут появляться сами", `<button class="btn primary" data-view="settings">Подключить</button>`)}
+      ${step(S.classes.length > 0, "Добавь предметы и время пар", `<button class="btn" data-view="subjects">Добавить</button>`)}
+      ${step(st.bot_set && st.telegram_linked, "Напоминания в Telegram (по желанию)", `<button class="btn" data-view="settings">Настроить</button>`)}
     </ol>
-    <div><button class="btn primary" data-view="subjects">Добавить предметы</button></div>
   </div>`;
 }
 
@@ -275,12 +277,86 @@ function viewSubjects() {
   </div>`;
 }
 
+function viewSettings() {
+  const st = S.settings || {};
+  const badge = (on, yes = "подключено", no = "не настроено") => `<span class="badge${on ? " on" : ""}">${on ? yes : no}</span>`;
+  const bot = st.bot_username ? `@${esc(st.bot_username)}` : "твой бот";
+  const botLink = st.bot_username ? `https://t.me/${encodeURIComponent(st.bot_username)}` : "";
+  return `<div class="grid settings">
+    <section class="card">
+      <h3>e-Course (Moodle) ${badge(st.moodle_set)}</h3>
+      <p class="muted">${st.moodle_set
+        ? `Дедлайны подтягиваются сами с ${esc(st.moodle_host)} каждые 3 часа. Кнопка Moodle сверху — обновить сейчас.`
+        : "Вставь ссылку на свой календарь, и все дедлайны из e-Course будут появляться здесь сами."}</p>
+      <details${st.moodle_set ? "" : " open"}><summary>Где взять ссылку</summary>
+        <ol class="steps">
+          <li>Открой в e-Course <a href="https://ecourse.auca.kg/calendar/export.php" target="_blank" rel="noopener">Календарь → Экспорт календаря</a>.</li>
+          <li>Выбери <b>«Все курсы»</b> и <b>«Недавние и следующие 60 дней»</b>.</li>
+          <li>Нажми <b>«Получить URL календаря»</b> и скопируй ссылку.</li>
+          <li>Вставь её сюда. Ссылка личная — никому её не показывай.</li>
+        </ol>
+      </details>
+      <form class="set-form" data-form="moodle">
+        <input name="url" type="url" inputmode="url" placeholder="https://ecourse.auca.kg/calendar/export_execute.php?…" autocomplete="off" required>
+        <button class="btn primary">${st.moodle_set ? "Заменить" : "Подключить"}</button>
+      </form>
+      ${st.moodle_set ? `<button class="btn ghost danger" data-off="moodle_url">Отключить e-Course</button>` : ""}
+    </section>
+
+    <section class="card">
+      <h3>Расписание ${badge(S.classes.length > 0, `${S.classes.length} ${plural(S.classes.length, "пара", "пары", "пар")}`, "пусто")}</h3>
+      <p class="muted">Предметы и время пар. Предметы из e-Course появляются сами, тебе остаётся добавить дни и время.</p>
+      <div><button class="btn" data-view="subjects">Открыть «Предметы»</button></div>
+    </section>
+
+    <section class="card">
+      <h3>Telegram ${badge(st.bot_set && st.telegram_linked, "подключено", st.bot_set ? "нажми Start" : "выключено")}</h3>
+      ${!st.bot_set ? `<p class="muted">Бот присылает напоминания утром и вечером и пишет, когда появилось новое задание.</p>
+        <ol class="steps">
+          <li>Открой <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> в Telegram и отправь <b>/newbot</b>.</li>
+          <li>Придумай имя и username (должен заканчиваться на <b>bot</b>).</li>
+          <li>Скопируй токен из ответа — длинная строка вида <code>1234567890:AAH…</code> — и вставь сюда.</li>
+        </ol>`
+      : !st.telegram_linked ? `<p class="muted">Последний шаг: открой ${bot} и нажми <b>Start</b>. Бот запомнит тебя как владельца.</p>
+        ${botLink ? `<div><a class="btn primary" href="${botLink}" target="_blank" rel="noopener">Открыть ${bot}</a></div>` : ""}`
+      : `<p class="muted">Напоминания приходят от ${bot}.</p>
+        <div class="row-btns"><button class="btn" data-tg-test>Отправить тест</button>${botLink ? `<a class="btn" href="${botLink}" target="_blank" rel="noopener">Открыть бота</a>` : ""}</div>`}
+      ${st.bot_set ? `<details><summary>Заменить токен</summary>` : ""}
+      <form class="set-form" data-form="bot">
+        <input name="token" placeholder="Токен от @BotFather" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button class="btn${st.bot_set ? "" : " primary"}">Сохранить</button>
+      </form>
+      ${st.bot_set ? `</details><button class="btn ghost danger" data-off="bot_token">Выключить Telegram</button>` : ""}
+    </section>
+
+    <section class="card">
+      <h3>Напоминания</h3>
+      <form class="set-form times" data-form="times">
+        <label>Утром — что сегодня<input name="morning" type="time" required value="${esc(st.morning_time || "08:00")}"></label>
+        <label>Вечером — что завтра<input name="evening" type="time" required value="${esc(st.evening_time || "20:00")}"></label>
+        <button class="btn">Сохранить время</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3>PIN для входа ${badge(st.pin_set, "включён", "выключен")}</h3>
+      <p class="muted">Спрашивается при входе с нового устройства. Нужен, если приложение открыто в общей Wi-Fi.</p>
+      <form class="set-form" data-form="pin">
+        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="${st.pin_set ? "Новый PIN" : "От 4 до 8 цифр"}" autocomplete="new-password" required>
+        <button class="btn">${st.pin_set ? "Сменить" : "Включить"}</button>
+      </form>
+      ${st.pin_set ? `<button class="btn ghost danger" data-off="app_pin">Убрать PIN</button>` : ""}
+    </section>
+  </div>`;
+}
+
 // ---------- render ----------
 const VIEWS = {
   today: ["Сегодня", () => long(today()), viewToday],
   week: ["Неделя", () => "Расписание и дедлайны", viewWeek],
   tasks: ["Задания", () => `${S.tasks.length} ${plural(S.tasks.length, "незакрытое", "незакрытых", "незакрытых")}`, viewTasks],
   subjects: ["Предметы", () => "Расписание пар", viewSubjects],
+  settings: ["Настройки", () => "e-Course, Telegram, напоминания", viewSettings],
 };
 function render() {
   if (!VIEWS[view]) view = "today";
@@ -290,7 +366,10 @@ function render() {
   $("#view").innerHTML = fn();
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   $("#syncBtn").hidden = !S.moodle;
-  moveDrop($(`.nav-btn[data-view="${view}"]`));
+  $("#settingsBtn").classList.toggle("active", view === "settings");
+  const navBtn = $(`.nav-btn[data-view="${view}"]`);
+  drop.classList.toggle("off", !navBtn);
+  moveDrop(navBtn);
 }
 
 // ---------- Liquid Glass: капля выбора ----------
@@ -512,6 +591,19 @@ document.addEventListener("click", async (e) => {
         toast("Предмет переименован");
       }
     }
+    else if (b.dataset.off) {
+      const what = { moodle_url: "e-Course", bot_token: "Telegram", app_pin: "PIN" }[b.dataset.off];
+      if (confirm(`Отключить ${what}?`)) {
+        await mutate("POST", "/api/settings", { [b.dataset.off]: "" });
+        if (b.dataset.off === "app_pin") store.set("pin", "");
+        toast(`${what} отключён`);
+      }
+    }
+    else if (b.hasAttribute("data-tg-test")) {
+      b.disabled = true;
+      try { await api("POST", "/api/settings/telegram-test"); toast("Отправил — проверь Telegram"); }
+      finally { b.disabled = false; }
+    }
     else if (b.dataset.week !== undefined) { weekOffset = b.dataset.week === "0" ? 0 : weekOffset + Number(b.dataset.week); render(); }
     else if (b.dataset.date) $("#taskForm").due.value = b.dataset.date;
     else if (b.hasAttribute("data-close")) $("#sheet").close();
@@ -547,7 +639,28 @@ document.addEventListener("submit", async (e) => {
   const f = e.target;
   if (!f.dataset.form) return;
   e.preventDefault();
+  const btn = f.querySelector("button");
+  if (btn) btn.disabled = true;
   try {
+    if (f.dataset.form === "moodle") {
+      const r = await api("POST", "/api/settings", { moodle_url: f.url.value.trim() });
+      S = r; render();
+      toast(`e-Course подключён: новых заданий ${r.synced ? r.synced.new : 0}`);
+    }
+    if (f.dataset.form === "bot") {
+      await mutate("POST", "/api/settings", { bot_token: f.token.value.trim() });
+      toast("Бот подключён — открой его и нажми Start");
+    }
+    if (f.dataset.form === "times") {
+      await mutate("POST", "/api/settings", { morning_time: f.morning.value, evening_time: f.evening.value });
+      toast("Время напоминаний сохранено");
+    }
+    if (f.dataset.form === "pin") {
+      const pin = f.pin.value.trim();
+      await mutate("POST", "/api/settings", { app_pin: pin });
+      store.set("pin", pin);
+      toast("PIN сохранён");
+    }
     if (f.dataset.form === "subject") await mutate("POST", "/api/subjects", { name: f.name.value });
     if (f.dataset.form === "class") {
       await mutate("POST", "/api/classes", {
@@ -556,6 +669,7 @@ document.addEventListener("submit", async (e) => {
       toast("Пара добавлена");
     }
   } catch (err) { fail(err); }
+  finally { if (btn && btn.isConnected) btn.disabled = false; }
 });
 
 $("#pinForm").addEventListener("submit", (e) => {

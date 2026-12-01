@@ -60,19 +60,8 @@ PY
 }
 getenv() { grep -E "^$1=" .env | head -1 | cut -d= -f2- || true; }
 
-say "Настройки (Enter — пропустить / оставить как есть)"
-if [ -z "$(getenv BOT_TOKEN)" ]; then
-  echo "Telegram-напоминания: создай бота в @BotFather (/newbot) и вставь его токен."
-  v="$(ask "Токен бота:")"; [ -n "$v" ] && setenv BOT_TOKEN "$v"
-fi
-if [ -z "$(getenv MOODLE_ICAL_URL)" ]; then
-  echo "Moodle: e-Course → Календарь → Экспорт календаря → «Все события», «Недавние и следующие 60 дней» → «Получить URL календаря»."
-  v="$(ask "Ссылка календаря:")"; [ -n "$v" ] && setenv MOODLE_ICAL_URL "$v"
-fi
-if [ -z "$(getenv APP_PIN)" ]; then
-  echo "PIN для входа в приложение с телефона (советую, если Wi-Fi общий)."
-  v="$(ask "PIN (цифры):")"; [ -n "$v" ] && setenv APP_PIN "$v"
-fi
+# Ссылку e-Course, токен Telegram, время напоминаний и PIN вводят в самом приложении → ⚙️ Настройки.
+# (Старые значения из .env, если они там есть, продолжают работать.)
 
 # 4. Своё расписание из schedule.json (необязательно — можно вести в приложении)
 if [ -f schedule.json ]; then .venv/bin/python seed_schedule.py; fi
@@ -109,6 +98,6 @@ IP="$(ipconfig getifaddr en0 2>/dev/null || echo "<IP Mac>")"
 say "Готово!"
 echo "  Mac:     http://localhost:$PORT"
 echo "  Телефон: http://$IP:$PORT  (в той же Wi-Fi; Safari → Поделиться → На экран «Домой»)"
-[ -n "$(getenv BOT_TOKEN)" ] && echo "  Telegram: открой своего бота и нажми Start — он запомнит тебя как владельца."
+echo "  Дальше: открой приложение → ⚙️ Настройки и подключи e-Course и Telegram (всё по шагам)."
 echo "  Лог: $DIR/logs/tracker.log"
 echo "  Приложение запускается само при входе в macOS. Выключить: ./setup.sh uninstall"

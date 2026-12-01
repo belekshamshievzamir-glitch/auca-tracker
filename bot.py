@@ -13,6 +13,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes
 
 import asyncio
 
+import config
 import logic
 import moodle
 from db import DB
@@ -33,17 +34,19 @@ def load_env(path: Path) -> None:
 
 load_env(BASE / ".env")
 TZ = ZoneInfo(os.environ.get("TIMEZONE", "Asia/Bishkek"))
-EVENING = os.environ.get("EVENING_TIME", "20:00")
-MORNING = os.environ.get("MORNING_TIME", "08:00")
 EXAM_HORIZON = int(os.environ.get("EXAM_HORIZON_DAYS", "3"))
-MOODLE_URL = os.environ.get("MOODLE_ICAL_URL", "").strip()
 MOODLE_EVERY_H = float(os.environ.get("MOODLE_SYNC_HOURS", "3"))
 
 db = DB(str(BASE / "tracker.db"))
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-HELP = f"""Команды:
+def cfg(key: str) -> str:
+    return config.get(db, key)
+
+
+def help_text() -> str:
+    return f"""Команды:
 
 Предметы и расписание
 /subject Calc — добавить предмет (имя без пробелов)
@@ -66,7 +69,8 @@ HELP = f"""Команды:
 Moodle
 /sync — подтянуть дедлайны из Moodle сейчас (и так каждые {MOODLE_EVERY_H:g} ч)
 
-Напоминания приходят сами: утром в {MORNING} (что сегодня) и вечером в {EVENING} (что завтра + к чему готовиться).
+Напоминания приходят сами: утром в {cfg("morning_time")} (что сегодня) и вечером в {cfg("evening_time")} (что завтра + к чему готовиться).
+Время, Moodle и всё остальное меняются в приложении: Настройки.
 Предмет можно писать началом названия: «cal» найдёт «Calc»."""
 
 
@@ -109,16 +113,16 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     owner = db.get("owner_chat_id")
     if owner is None:
         db.set("owner_chat_id", chat_id)
-        await update.message.reply_text("Привет! Ты теперь владелец этого бота 👋\n\n" + HELP)
+        await update.message.reply_text("Привет! Ты теперь владелец этого бота 👋\n\n" + help_text())
     elif owner == chat_id:
-        await update.message.reply_text(HELP)
+        await update.message.reply_text(help_text())
     else:
         await update.message.reply_text("Это личный бот, у него уже есть владелец.")
 
 
 @owner_only
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(HELP)
+    await update.message.reply_text(help_text())
 
 
 @owner_only
@@ -298,7 +302,7 @@ async def evening_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------- Moodle ----------
 
 async def run_moodle_sync() -> dict:
-    text = await asyncio.to_thread(moodle.fetch_ical, MOODLE_URL)
+    text = await asyncio.to_thread(moodle.fetch_ical, cfg("moodle_url"))
     events = moodle.parse_ical(text, TZ)
     return moodle.sync(db, events, today())
 
@@ -316,8 +320,8 @@ def format_sync(result: dict) -> str:
 
 @owner_only
 async def sync_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not MOODLE_URL:
-        await update.message.reply_text("Moodle не подключён: добавь MOODLE_ICAL_URL в .env (см. README) и перезапусти бота.")
+    if not cfg("moodle_url"):
+        await update.message.reply_text("Moodle не подключён: вставь ссылку календаря в приложении → Настройки.")
         return
     try:
         result = await run_moodle_sync()
@@ -388,30 +392,69 @@ async def post_init(app: Application):
     ])
 
 
-def main():
-    token = os.environ.get("BOT_TOKEN")
-    if not token:
-        raise SystemExit("Нет BOT_TOKEN. Скопируй .env.example в .env и вставь токен от @BotFather.")
+HANDLERS = {
+    "start": start, "help": help_cmd,
+    "subject": subject_cmd, "subjects": subjects_cmd, "class": class_cmd,
+    "delclass": delclass_cmd, "delsubject": delsubject_cmd,
+    "hw": hw_cmd, "exam": exam_cmd, "tasks": tasks_cmd, "done": done_cmd, "task": task_cmd, "deltask": deltask_cmd,
+    "today": today_cmd, "tomorrow": tomorrow_cmd, "week": week_cmd, "evening": evening_cmd,
+    "sync": sync_cmd,
+}
 
-    app = Application.builder().token(token).post_init(post_init).build()
-    handlers = {
-        "start": start, "help": help_cmd,
-        "subject": subject_cmd, "subjects": subjects_cmd, "class": class_cmd,
-        "delclass": delclass_cmd, "delsubject": delsubject_cmd,
-        "hw": hw_cmd, "exam": exam_cmd, "tasks": tasks_cmd, "done": done_cmd, "task": task_cmd, "deltask": deltask_cmd,
-        "today": today_cmd, "tomorrow": tomorrow_cmd, "week": week_cmd, "evening": evening_cmd,
-        "sync": sync_cmd,
-    }
-    for name, fn in handlers.items():
+
+def live_config() -> tuple:
+    """Если что-то из этого поменяли в приложении — бот перезапускается с новыми настройками."""
+    return cfg("bot_token"), cfg("morning_time"), cfg("evening_time")
+
+
+async def run_once(token: str, morning: str, evening: str) -> None:
+    app = Application.builder().token(token).build()
+    for name, fn in HANDLERS.items():
         app.add_handler(CommandHandler(name, fn))
-
-    app.job_queue.run_daily(morning_job, time=_at(MORNING), name="morning")
-    app.job_queue.run_daily(evening_job, time=_at(EVENING), name="evening")
+    app.job_queue.run_daily(morning_job, time=_at(morning), name="morning")
+    app.job_queue.run_daily(evening_job, time=_at(evening), name="evening")
     # Moodle синхронизирует server.py; бот только сообщает о новых заданиях
     app.job_queue.run_repeating(new_tasks_job, interval=300, first=5, name="new_tasks")
+    async with app:
+        await post_init(app)
+        me = await app.bot.get_me()
+        db.set("bot_username", me.username or "")
+        await app.start()
+        await app.updater.start_polling()
+        logging.info("Бот @%s запущен. Утро %s, вечер %s (%s)", me.username, morning, evening, TZ)
+        try:
+            while live_config() == (token, morning, evening):
+                await asyncio.sleep(5)
+            logging.info("Настройки бота изменились — перезапускаю")
+        finally:
+            await app.updater.stop()
+            await app.stop()
 
-    logging.info("Бот запущен. Утро %s, вечер %s (%s)", MORNING, EVENING, TZ)
-    app.run_polling(close_loop=False)
+
+async def supervise() -> None:
+    """Ждёт токен из Настроек, запускает бота, перезапускает при смене настроек или потере сети."""
+    waiting = False
+    while True:
+        token, morning, evening = live_config()
+        if not token:
+            if not waiting:
+                logging.info("Telegram выключен — вставь токен бота в приложении → Настройки")
+                waiting = True
+            await asyncio.sleep(5)
+            continue
+        waiting = False
+        try:
+            await run_once(token, morning, evening)
+        except Exception as e:  # нет интернета, неверный токен и т.п.
+            logging.warning("Telegram недоступен (%s), повтор через 30 с; приложение работает", type(e).__name__)
+            await asyncio.sleep(30)
+
+
+def main():
+    try:
+        asyncio.run(supervise())
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

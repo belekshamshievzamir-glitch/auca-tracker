@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import config
 import moodle
 from db import DB
 
@@ -41,14 +42,16 @@ TZ = ZoneInfo(os.environ.get("TIMEZONE", "Asia/Bishkek"))
 PORT = int(os.environ.get("PORT", "8765"))
 # 0.0.0.0 — доступно телефону в той же Wi-Fi; 127.0.0.1 — только этому Mac (и через Tailscale serve)
 HOST = os.environ.get("HOST", "0.0.0.0").strip() or "0.0.0.0"
-PIN = os.environ.get("APP_PIN", "").strip()
-MOODLE_URL = os.environ.get("MOODLE_ICAL_URL", "").strip()
 # Файл, который скачивается кнопкой «Экспорт» в календаре e-Course
 MOODLE_FILE = Path(os.path.expanduser(os.environ.get("MOODLE_ICAL_FILE", "~/Downloads/icalexport.ics")))
 MOODLE_EVERY_H = float(os.environ.get("MOODLE_SYNC_HOURS", "3"))
 
 db = DB(str(BASE / "tracker.db"))
 lock = threading.Lock()
+
+
+def cfg(key: str) -> str:
+    return config.get(db, key)
 
 
 def today() -> dt.date:
@@ -76,16 +79,19 @@ def moodle_file_if_changed() -> str | None:
 
 def moodle_watcher():
     """Фоном: файл экспорта проверяем каждую минуту, ссылку — раз в MOODLE_SYNC_HOURS."""
-    last_url = 0.0
+    last_url, last_seen = 0.0, None
     while True:
         try:
             with lock:
                 text = moodle_file_if_changed()
                 if text and "BEGIN:VCALENDAR" in text:
                     import_moodle(text, MOODLE_FILE.name)
-            if MOODLE_URL and time.time() - last_url > MOODLE_EVERY_H * 3600:
+            url = cfg("moodle_url")
+            if url != last_seen:  # ссылку поменяли в настройках — синхронизируем сразу
+                last_seen, last_url = url, 0.0
+            if url and time.time() - last_url > MOODLE_EVERY_H * 3600:
                 last_url = time.time()
-                text = moodle.fetch_ical(MOODLE_URL)
+                text = moodle.fetch_ical(url)
                 with lock:
                     import_moodle(text, "ссылка")
         except Exception as e:  # сеть и т.п. — попробуем позже
@@ -100,7 +106,8 @@ def state() -> dict:
         "subjects": rows(db.subjects()),
         "classes": rows(db.classes()),
         "tasks": rows(db.pending_tasks()),
-        "moodle": bool(MOODLE_URL) or MOODLE_FILE.exists(),
+        "moodle": bool(cfg("moodle_url")) or MOODLE_FILE.exists(),
+        "settings": config.public(db),
     }
 
 
@@ -177,16 +184,78 @@ def do_api(method: str, path: str, body: dict):
         db.delete_task(int(m.group(1)))
         return state()
 
+    if method == "POST" and path == "/api/settings":
+        return save_settings(body)
+
+    if method == "POST" and path == "/api/settings/telegram-test":
+        token, owner = cfg("bot_token"), db.get("owner_chat_id")
+        if not token:
+            raise ApiError(400, "Сначала вставь токен бота")
+        if not owner:
+            raise ApiError(400, "Открой своего бота в Telegram и нажми Start")
+        try:
+            config.telegram_send(token, owner, "✅ AUCA Tracker: уведомления работают")
+        except ValueError as e:
+            raise ApiError(400, str(e))
+        return state()
+
     if method == "POST" and path == "/api/sync":
-        if MOODLE_URL:
-            result = import_moodle(moodle.fetch_ical(MOODLE_URL), "ссылка")
+        if cfg("moodle_url"):
+            result = import_moodle(moodle.fetch_ical(cfg("moodle_url")), "ссылка")
         elif MOODLE_FILE.exists():
             result = import_moodle(MOODLE_FILE.read_text(encoding="utf-8", errors="replace"), MOODLE_FILE.name)
         else:
-            raise ApiError(400, "Moodle не подключён: экспортируй календарь в e-Course или добавь MOODLE_ICAL_URL в .env")
+            raise ApiError(400, "Moodle не подключён: экспортируй календарь в e-Course или вставь ссылку в Настройках")
         return {**state(), "synced": {"new": len(result["new"]), "updated": len(result["updated"])}}
 
     raise ApiError(404, "Нет такого метода")
+
+
+def save_settings(body: dict) -> dict:
+    """Сохраняет только присланные поля. Ссылку и токен сначала проверяем по-настоящему."""
+    extra = {}
+    try:
+        if "moodle_url" in body:
+            url = str(body["moodle_url"] or "").strip()
+            if url:
+                url = config.check_moodle_url(url)
+                try:
+                    text = moodle.fetch_ical(url)
+                except Exception:
+                    raise ValueError("Не получилось открыть ссылку — проверь, что скопировал её целиком")
+                if "BEGIN:VCALENDAR" not in text:
+                    raise ValueError("По ссылке не календарь — возьми ссылку заново в e-Course")
+                config.set(db, "moodle_url", url)
+                result = import_moodle(text, "ссылка")
+                extra["synced"] = {"new": len(result["new"]), "updated": len(result["updated"])}
+            else:
+                config.set(db, "moodle_url", "")
+        if "bot_token" in body:
+            token = str(body["bot_token"] or "").strip()
+            if token:
+                token = config.check_bot_token(token)
+                try:
+                    me = config.telegram_me(token)
+                except ValueError:
+                    raise
+                except Exception:
+                    raise ValueError("Нет связи с Telegram — попробуй ещё раз чуть позже")
+                config.set(db, "bot_token", token)
+                db.set("bot_username", me.get("username", ""))
+            else:
+                config.set(db, "bot_token", "")
+                db.set("bot_username", "")
+        for key in ("morning_time", "evening_time"):
+            if key in body:
+                config.set(db, key, config.normalize_time(str(body[key])))
+        if "app_pin" in body:
+            pin = str(body["app_pin"] or "").strip()
+            if pin and not re.fullmatch(r"\d{4,8}", pin):
+                raise ValueError("PIN — от 4 до 8 цифр")
+            config.set(db, "app_pin", pin)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    return {**state(), **extra}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -208,7 +277,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
     def _api(self, method: str):
-        if PIN and self.headers.get("X-PIN", "") != PIN:
+        pin = cfg("app_pin")
+        if pin and self.headers.get("X-PIN", "") != pin:
             return self._json(401, {"error": "Нужен PIN"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -261,7 +331,7 @@ def main():
     print(f"AUCA Tracker запущен")
     print(f"  Mac:     http://localhost:{PORT}")
     print(f"  Телефон: http://{lan_ip()}:{PORT}  (тот же Wi-Fi)")
-    print("  PIN: " + ("включён" if PIN else "ВЫКЛЮЧЕН — задай APP_PIN в .env, если сеть общая"))
+    print("  PIN: " + ("включён" if cfg("app_pin") else "ВЫКЛЮЧЕН — задай его в приложении: Настройки → PIN"))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
