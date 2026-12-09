@@ -9,6 +9,7 @@ const store = {
 // ---------- state ----------
 let S = { today: null, subjects: [], classes: [], tasks: [], moodle: false, settings: {} };
 let view = store.get("view") || "today";
+let loaded = false; // пока данные не пришли, не показываем «Добро пожаловать» — иначе кажется, что всё стёрлось
 let weekOffset = 0;
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -82,10 +83,11 @@ async function api(method, path, body) {
 async function load() {
   try {
     S = await api("GET", "/api/state");
+    loaded = true;
     render();
     if (LOCAL && (await LocalAPI.autoSync())) { S = await api("GET", "/api/state"); render(); toast("e-Course: появились новые задания"); }
   } catch (e) {
-    if (e.message !== "PIN") $("#view").innerHTML = `<div class="card alert"><h3>Нет связи с Mac</h3><p class="muted">Проверь: Mac включён и не спит, Tailscale включён на Mac и на телефоне.<br>${esc(e.message)}</p><button class=\"btn primary\" onclick=\"location.reload()\">Повторить</button><p></p></div>`;
+    if (e.message !== "PIN") $("#view").innerHTML = `<div class="card alert"><h3>Нет связи с сервером</h3><p class="muted">Твои данные в сохранности. Проверь, что на телефоне включён Tailscale и есть интернет, и нажми «Повторить».<br>${esc(e.message)}</p><button class=\"btn primary\" onclick=\"location.reload()\">Повторить</button><p></p></div>`;
   }
 }
 async function mutate(method, path, body) {
@@ -380,7 +382,7 @@ function render() {
   const [title, sub, fn] = VIEWS[view];
   $("#title").textContent = title;
   $("#subtitle").textContent = sub();
-  $("#view").innerHTML = fn();
+  $("#view").innerHTML = loaded || view === "settings" ? fn() : `<p class="muted" style="padding:24px 0">Загружаю…</p>`;
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   $("#syncBtn").hidden = !S.moodle;
   $("#settingsBtn").classList.toggle("active", view === "settings");

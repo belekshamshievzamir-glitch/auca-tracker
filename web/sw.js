@@ -1,5 +1,5 @@
 // Кэширует оболочку приложения, чтобы оно открывалось мгновенно. Данные (/api) всегда из сети.
-const CACHE = "auca-v5";
+const CACHE = "auca-v6";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/mode.js", "/localapi.js", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
